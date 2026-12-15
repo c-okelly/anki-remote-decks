@@ -1,0 +1,39 @@
+name: Open PR for ready agent tags
+
+on:
+  push:
+    tags: ["ready/*"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  open-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Open a PR for the agent branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          topic="${TAG#ready/}"
+          branch="agent/${topic}"
+          if ! git rev-parse --verify --quiet "refs/remotes/origin/${branch}" >/dev/null; then
+            echo "No branch ${branch} for tag ${TAG}; nothing to open."
+            exit 0
+          fi
+          if [ "$(gh pr list --head "${branch}" --state open --json number --jq 'length')" != "0" ]; then
+            echo "A PR is already open for ${branch}; left unchanged."
+            exit 0
+          fi
+          title="$(git log -1 --format=%s "${TAG}")"
+          body="$(printf 'Opened from tag %s.\n\n%s\n' "${TAG}" "$(git log --format='- %s' "$(git merge-base "origin/${BASE}" "${TAG}")".."${TAG}")")"
+          gh pr create --base "${BASE}" --head "${branch}" --title "${title}" --body "${body}"
